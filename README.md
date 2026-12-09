@@ -48,8 +48,12 @@ $env:AI_API_KEY = "paste-your-key-here"
 | `AI_BASE_URL` | Address of an OpenAI-style AI service | `https://api.groq.com/openai/v1` |
 | `AI_MODEL` | Model name (check the provider's list; names change) | `llama-3.3-70b-versatile` |
 | `AI_TIMEOUT` | Seconds to wait for the AI before giving up | `2.0` |
+| `AI_REASONING_EFFORT` | Optional. `minimal` makes Gemini skip most of its slow "thinking" | not sent |
 
-For Google Gemini use `AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai` and a Gemini model name.
+The live demo uses Google Gemini: `AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`,
+`AI_MODEL=gemini-3.5-flash-lite`, `AI_REASONING_EFFORT=minimal`, `AI_TIMEOUT=1.8`.
+Lessons from setting it up: `gemini-2.5-flash` is refused for new accounts (HTTP 404), and the free model is
+sometimes slow or overloaded (HTTP 503), so some answers come from the fallback. The server logs say why each time.
 **Never write the key in a file that goes to GitHub.** On Render/Railway, put it in the "Environment variables" screen.
 
 ## Check it
