@@ -42,8 +42,21 @@ def _client() -> httpx.Client:
     global _shared_client
     with _state_lock:
         if _shared_client is None:
-            _shared_client = httpx.Client()
+            # keep the connection open for 2 minutes between requests, so we rarely pay for a new handshake
+            _shared_client = httpx.Client(limits=httpx.Limits(keepalive_expiry=120))
         return _shared_client
+
+
+def warm_up() -> None:
+    """Open the connection to the AI before the first real review arrives. Costs no AI tokens."""
+    if not os.environ.get("AI_API_KEY") or _transport is not None:
+        return
+    base_url = os.environ.get("AI_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
+    try:
+        _client().get(f"{base_url}/models", headers={"Authorization": f"Bearer {os.environ['AI_API_KEY']}"}, timeout=5)
+        log.info("AI connection warmed up")
+    except Exception as exc:
+        log.warning("AI warm-up failed (not a problem, requests will still work): %s", describe_error(exc))
 
 
 def reset_ai_state() -> None:

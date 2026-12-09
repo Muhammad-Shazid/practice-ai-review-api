@@ -114,7 +114,7 @@ every error leaves in the same shape. Unknown address → `404`. Wrong method (f
 
 ## 6. How we tested it (and why it matters)
 
-- **131 automatic tests** (`pytest`). They are like a long checklist that a robot ticks off in 4 seconds.
+- **144 automatic tests** (`pytest`). They are like a long checklist that a robot ticks off in 4 seconds.
   They cover every error, and also every way the AI can misbehave: wrong format, text instead of a number,
   `NaN`, timeouts, HTTP error codes, and a review trying to give the AI orders.
 - **`judge_check.py`**: a pretend grader that calls the real running server over the internet protocol (HTTP),

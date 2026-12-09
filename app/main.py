@@ -1,6 +1,8 @@
 """The addresses (endpoints) of the API, and the one error format."""
 
+import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -9,9 +11,19 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import analyzer
+from app.schemas import ANALYZE_ERRORS, BATCH_ERRORS, AnalyzeResult, BatchResult, Health
 from app.validation import ValidationFailed, parse_object, validate_analyze, validate_batch
 
+
+@asynccontextmanager
+async def lifespan(app):
+    # Open the AI connection in the background at startup, so the first review is not the slow one.
+    threading.Thread(target=analyzer.warm_up, daemon=True).start()
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Review Mood API (practice)",
     description="Reads a customer review and says how the customer felt. Uses AI with a safe fallback.",
 )
@@ -65,7 +77,7 @@ async def unexpected_error_handler(request: Request, exc: Exception):
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
-@app.get("/health")
+@app.get("/health", responses={200: {"model": Health, "description": "The API is alive"}})
 async def health():
     return {"status": "ok"}
 
@@ -73,6 +85,7 @@ async def health():
 @app.post(
     "/analyze",
     openapi_extra=json_body_docs({"review": "The food was cold and the delivery was late"}),
+    responses={200: {"model": AnalyzeResult, "description": "The review was analysed"}, **ANALYZE_ERRORS},
 )
 async def analyze_one(request: Request):
     review = validate_analyze(parse_object(await request.body()))
@@ -83,6 +96,7 @@ async def analyze_one(request: Request):
 @app.post(
     "/analyze/batch",
     openapi_extra=json_body_docs({"reviews": ["Great food!", "Too expensive and terrible"]}),
+    responses={200: {"model": BatchResult, "description": "Every review analysed, plus a summary"}, **BATCH_ERRORS},
 )
 async def analyze_batch(request: Request):
     reviews = validate_batch(parse_object(await request.body()))

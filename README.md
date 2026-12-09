@@ -62,7 +62,7 @@ sometimes slow or overloaded (HTTP 503), so some answers come from the fallback.
 .\.venv\Scripts\python -m pytest -q
 ```
 
-131 automatic checks: every endpoint, every error, every way the AI can fail (wrong format, timeout, error codes, nonsense),
+144 automatic checks: every endpoint, every error, every way the AI can fail (wrong format, timeout, error codes, nonsense),
 parallel requests, and that the secret key never leaks.
 
 With the server running in another window:
@@ -83,6 +83,7 @@ in a review to watch the API survive a slow, confused or broken AI.
 |---|---|
 | `SPEC.md` | The problem statement (written to mimic the organisers) |
 | `app/validation.py` | Input rules. Runs before the AI sees anything. |
+| `app/schemas.py` | The exact shapes of every answer and error, shown on the /docs page |
 | `app/analyzer.py` | Asks the AI, checks its answer, and holds the fallback word rules |
 | `app/main.py` | The addresses (endpoints) and the single error format |
 | `tests/test_api.py` | Automated tests |

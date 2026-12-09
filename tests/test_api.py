@@ -613,3 +613,84 @@ def test_response_time_is_small_without_ai():
     for _ in range(20):
         analyze("The food was cold and the delivery was late")
     assert (time.perf_counter() - start) / 20 < 0.2
+
+
+# ---------------------------------------------------------------------------
+# The /docs page must describe the real answers (and the real answers must match it)
+# ---------------------------------------------------------------------------
+from app.schemas import AnalyzeResult, BatchResult, ErrorResponse, Health  # noqa: E402
+
+
+def openapi():
+    return client.get("/openapi.json").json()
+
+
+def response_schema_ref(path, status):
+    op = openapi()["paths"][path]["post" if path != "/health" else "get"]
+    return op["responses"][str(status)]["content"]["application/json"]["schema"]["$ref"]
+
+
+def test_docs_show_real_success_shapes_not_string():
+    assert response_schema_ref("/health", 200).endswith("/Health")
+    assert response_schema_ref("/analyze", 200).endswith("/AnalyzeResult")
+    assert response_schema_ref("/analyze/batch", 200).endswith("/BatchResult")
+    schemas = openapi()["components"]["schemas"]
+    assert set(schemas["AnalyzeResult"]["properties"]) == {"sentiment", "confidence", "topics", "source"}
+    assert schemas["AnalyzeResult"]["properties"]["sentiment"]["enum"] == ["positive", "negative", "mixed", "neutral"]
+
+
+@pytest.mark.parametrize("path", ["/analyze", "/analyze/batch"])
+@pytest.mark.parametrize("status", [400, 405, 500])
+def test_docs_list_error_responses(path, status):
+    assert response_schema_ref(path, status).endswith("/ErrorResponse")
+    example = openapi()["paths"][path]["post"]["responses"][str(status)]["content"]["application/json"]["example"]
+    ErrorResponse.model_validate(example)
+
+
+def test_docs_have_no_fake_422():
+    for path in ("/analyze", "/analyze/batch"):
+        assert "422" not in openapi()["paths"][path]["post"]["responses"]
+
+
+def test_real_answers_match_the_documented_shapes(ai_on, monkeypatch):
+    Health.model_validate(client.get("/health").json())
+    AnalyzeResult.model_validate(analyze("good food but late delivery").json())       # fallback
+    BatchResult.model_validate(batch(["great", "terrible", "good but late", "a burger"]).json())
+    fake_ai(monkeypatch, GOOD)
+    AnalyzeResult.model_validate(analyze("x").json())                                  # ai
+    for bad in (analyze(""), client.get("/analyze"), client.get("/nope"), batch([])):
+        ErrorResponse.model_validate(bad.json())
+
+
+def test_documented_examples_are_valid():
+    schemas = openapi()["components"]["schemas"]
+    AnalyzeResult.model_validate(schemas["AnalyzeResult"]["example"])
+    BatchResult.model_validate(schemas["BatchResult"]["example"])
+
+
+def test_warm_up_opens_the_connection_without_spending_tokens(ai_on, monkeypatch):
+    seen = []
+
+    class FakeClient:
+        def get(self, url, headers, timeout):
+            seen.append(url)
+
+    monkeypatch.setattr(analyzer, "_client", lambda: FakeClient())
+    monkeypatch.setenv("AI_BASE_URL", "https://example.test/v1")
+    analyzer.warm_up()
+    assert seen == ["https://example.test/v1/models"]  # a model list, not a chat request
+
+
+def test_warm_up_failure_is_harmless(ai_on, monkeypatch):
+    class Broken:
+        def get(self, *a, **k):
+            raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr(analyzer, "_client", lambda: Broken())
+    analyzer.warm_up()  # must not raise
+    assert analyze("great").status_code == 200
+
+
+def test_warm_up_skipped_without_key(monkeypatch):
+    monkeypatch.setattr(analyzer, "_client", lambda: (_ for _ in ()).throw(AssertionError("should not connect")))
+    analyzer.warm_up()
