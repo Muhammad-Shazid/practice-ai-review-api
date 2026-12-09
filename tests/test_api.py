@@ -303,6 +303,23 @@ def test_after_a_failure_the_ai_is_skipped_so_requests_stay_fast(ai_on, monkeypa
     assert len(calls) == 1  # only the first request waited on the AI
 
 
+def test_timeout_pauses_briefly_but_real_errors_pause_longer(ai_on, monkeypatch):
+    monkeypatch.setattr(analyzer, "TIMEOUT_COOLDOWN_SECONDS", 0.2)
+    calls = fake_ai(monkeypatch, httpx.ReadTimeout("slow"))
+    analyze("one")
+    analyze("two")            # inside the short pause: AI skipped
+    time.sleep(0.3)
+    analyze("three")          # pause over: AI asked again
+    assert len(calls) == 2
+
+    analyzer.reset_ai_state()
+    calls = fake_ai(monkeypatch, RuntimeError("model not found"))
+    analyze("four")
+    time.sleep(0.3)
+    analyze("five")           # still inside the long 30 s pause
+    assert len(calls) == 1
+
+
 def test_ai_comes_back_after_the_cooldown(ai_on, monkeypatch):
     calls = fake_ai(monkeypatch, httpx.ReadTimeout("slow"))
     analyze("one")

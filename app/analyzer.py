@@ -26,7 +26,8 @@ TOPICS = ("food", "delivery", "price", "service", "quality")  # also the fixed o
 DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"  # Groq. Gemini also works, see README
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
 DEFAULT_TIMEOUT = 2.0         # seconds we wait for the AI (the whole request limit is 3)
-COOLDOWN_SECONDS = 30         # after the AI fails, skip it for this long so requests stay fast
+COOLDOWN_SECONDS = 30         # after the AI really fails (bad key, missing model, overloaded), skip it this long
+TIMEOUT_COOLDOWN_SECONDS = 5  # after the AI was just slow once, skip it only briefly
 
 _transport = None             # tests put a fake network here; normally None (real network)
 log = logging.getLogger("uvicorn.error")  # shows up in the server's logs (e.g. Railway "Deploy Logs")
@@ -48,10 +49,10 @@ def ai_available() -> bool:
         return time.monotonic() >= _ai_blocked_until
 
 
-def _block_ai() -> None:
+def _block_ai(seconds: float) -> None:
     global _ai_blocked_until
     with _state_lock:
-        _ai_blocked_until = time.monotonic() + COOLDOWN_SECONDS
+        _ai_blocked_until = max(_ai_blocked_until, time.monotonic() + seconds)
 
 
 # ---------------------------------------------------------------------------
@@ -223,8 +224,10 @@ def analyze(review: str) -> dict:
             else:
                 log.info("AI answered in %.0f ms", ms)
         except Exception as exc:
-            _block_ai()  # network error, timeout, bad status... stop bothering the AI for a while
-            log.warning("AI call failed, using fallback for %ss: %s", COOLDOWN_SECONDS, describe_error(exc))
+            # Stop bothering the AI for a while: briefly if it was only slow, longer if it is broken.
+            pause = TIMEOUT_COOLDOWN_SECONDS if isinstance(exc, httpx.TimeoutException) else COOLDOWN_SECONDS
+            _block_ai(pause)
+            log.warning("AI call failed, using fallback for %ss: %s", pause, describe_error(exc))
     if result is not None:
         return {**result, "source": "ai"}
     return {**fallback_analyze(review), "source": "fallback"}
