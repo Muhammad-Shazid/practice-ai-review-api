@@ -106,9 +106,13 @@ expect_error("hidden", "unknown address -> 404", "GET", "/nope", 404, "NOT_FOUND
 expect_error("hidden", "GET /analyze -> 405", "GET", "/analyze", 405, "METHOD_NOT_ALLOWED")
 
 # same answer every time
-answers = [call("POST", "/analyze", {"review": "The food was cold and the delivery was late"})[1] for _ in range(3)]
-same = all(isinstance(a, dict) and (a["sentiment"], a["topics"]) == (answers[0]["sentiment"], answers[0]["topics"]) for a in answers)
-record("hidden", "same review -> same sentiment/topics", same, 0)
+# Spec: same review -> same sentiment and topics whenever the SAME source answers (ai vs fallback may differ).
+answers = [call("POST", "/analyze", {"review": "The food was cold and the delivery was late"})[1] for _ in range(4)]
+same = all(isinstance(a, dict) for a in answers)
+for source in ("ai", "fallback"):
+    group = [(a["sentiment"], a["topics"]) for a in answers if isinstance(a, dict) and a.get("source") == source]
+    same = same and len(set(map(str, group))) <= 1
+record("hidden", "same review + same source -> same answer", same, 0)
 
 # ---- report ---------------------------------------------------------------
 width = max(len(r[1]) for r in results)
