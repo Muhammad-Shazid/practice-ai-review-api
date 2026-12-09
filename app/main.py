@@ -17,6 +17,16 @@ app = FastAPI(
 )
 
 
+def json_body_docs(example: dict) -> dict:
+    """Docs only: shows a JSON body box on /docs. The real checks are done by hand in validation.py."""
+    return {
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": {"type": "object"}, "example": example}},
+        }
+    }
+
+
 def error_body(code: str, message: str) -> dict:
     return {"error": {"code": code, "message": message}}
 
@@ -60,14 +70,20 @@ async def health():
     return {"status": "ok"}
 
 
-@app.post("/analyze")
+@app.post(
+    "/analyze",
+    openapi_extra=json_body_docs({"review": "The food was cold and the delivery was late"}),
+)
 async def analyze_one(request: Request):
     review = validate_analyze(parse_object(await request.body()))
     # The AI call waits on the network, so run it off the main thread to keep the server responsive.
     return await run_in_threadpool(analyzer.analyze, review)
 
 
-@app.post("/analyze/batch")
+@app.post(
+    "/analyze/batch",
+    openapi_extra=json_body_docs({"reviews": ["Great food!", "Too expensive and terrible"]}),
+)
 async def analyze_batch(request: Request):
     reviews = validate_batch(parse_object(await request.body()))
 
