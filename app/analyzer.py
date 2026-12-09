@@ -14,6 +14,7 @@ import os
 import string
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
@@ -33,6 +34,16 @@ _transport = None             # tests put a fake network here; normally None (re
 log = logging.getLogger("uvicorn.error")  # shows up in the server's logs (e.g. Railway "Deploy Logs")
 _state_lock = threading.Lock()
 _ai_blocked_until = 0.0
+_ai_workers = ThreadPoolExecutor(max_workers=32, thread_name_prefix="ai")  # AI calls run here, under a stopwatch
+_shared_client: httpx.Client | None = None  # one reused connection to the AI = no new handshake per request
+
+
+def _client() -> httpx.Client:
+    global _shared_client
+    with _state_lock:
+        if _shared_client is None:
+            _shared_client = httpx.Client()
+        return _shared_client
 
 
 def reset_ai_state() -> None:
@@ -89,8 +100,12 @@ def call_model(review: str) -> str:
     if effort:
         payload["reasoning_effort"] = effort
     headers = {"Authorization": f"Bearer {os.environ['AI_API_KEY']}"}
-    with httpx.Client(timeout=timeout, transport=_transport) as client:
-        response = client.post(f"{base_url}/chat/completions", json=payload, headers=headers)
+    url = f"{base_url}/chat/completions"
+    if _transport is not None:  # tests: a pretend network
+        with httpx.Client(timeout=timeout, transport=_transport) as client:
+            response = client.post(url, json=payload, headers=headers)
+    else:
+        response = _client().post(url, json=payload, headers=headers, timeout=timeout)
     response.raise_for_status()
     return response.json()["choices"][0]["message"]["content"]
 
@@ -233,8 +248,11 @@ def analyze(review: str) -> dict:
     result = None
     if ai_available():
         start = time.perf_counter()
+        deadline = float(os.environ.get("AI_TIMEOUT", DEFAULT_TIMEOUT))
         try:
-            raw = call_model(review)
+            # One stopwatch for the WHOLE AI call (connecting + waiting + reading).
+            # If it runs out, we stop waiting and answer from the backup rules right away.
+            raw = _ai_workers.submit(call_model, review).result(timeout=deadline)
             result = clean_ai_answer(extract_json_object(raw))
             ms = (time.perf_counter() - start) * 1000
             if result is None:
@@ -243,7 +261,8 @@ def analyze(review: str) -> dict:
                 log.info("AI answered in %.0f ms", ms)
         except Exception as exc:
             # Stop bothering the AI for a while: briefly if it was only slow, longer if it is broken.
-            pause = TIMEOUT_COOLDOWN_SECONDS if isinstance(exc, httpx.TimeoutException) else COOLDOWN_SECONDS
+            slow = isinstance(exc, (httpx.TimeoutException, TimeoutError))
+            pause = TIMEOUT_COOLDOWN_SECONDS if slow else COOLDOWN_SECONDS
             _block_ai(pause)
             log.warning("AI call failed, using fallback for %ss: %s", pause, describe_error(exc))
     if result is not None:

@@ -476,7 +476,37 @@ def test_slow_ai_cannot_break_the_3_second_limit(ai_on, monkeypatch):
     start = time.perf_counter()
     r = analyze("great food")
     assert r.status_code == 200
-    assert time.perf_counter() - start < 3
+    assert r.json()["source"] == "fallback"
+    assert time.perf_counter() - start < 0.8  # the stopwatch covers the whole call, not each step
+
+
+def test_hanging_ai_is_cut_off_at_the_deadline(ai_on, monkeypatch):
+    def hangs(review):
+        time.sleep(2)
+        return GOOD
+
+    monkeypatch.setattr(analyzer, "call_model", hangs)
+    monkeypatch.setenv("AI_TIMEOUT", "0.3")
+    start = time.perf_counter()
+    r = analyze("good food but late delivery")
+    elapsed = time.perf_counter() - start
+    assert r.json() == {"sentiment": "mixed", "confidence": 0.65, "topics": ["food", "delivery"], "source": "fallback"}
+    assert elapsed < 0.8
+    # being slow is treated as a short pause (5 s), not a long one (30 s)
+    assert analyzer._ai_blocked_until - time.monotonic() < analyzer.TIMEOUT_COOLDOWN_SECONDS + 0.1
+
+
+def test_batch_with_hanging_ai_is_still_fast(ai_on, monkeypatch):
+    def hangs(review):
+        time.sleep(2)
+        return GOOD
+
+    monkeypatch.setattr(analyzer, "call_model", hangs)
+    monkeypatch.setenv("AI_TIMEOUT", "0.3")
+    start = time.perf_counter()
+    r = batch(["great", "terrible", "good but late"])
+    assert [x["sentiment"] for x in r.json()["results"]] == ["positive", "negative", "mixed"]
+    assert time.perf_counter() - start < 0.8
 
 
 # ---------------------------------------------------------------------------

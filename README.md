@@ -62,7 +62,7 @@ sometimes slow or overloaded (HTTP 503), so some answers come from the fallback.
 .\.venv\Scripts\python -m pytest -q
 ```
 
-129 automatic checks: every endpoint, every error, every way the AI can fail (wrong format, timeout, error codes, nonsense),
+131 automatic checks: every endpoint, every error, every way the AI can fail (wrong format, timeout, error codes, nonsense),
 parallel requests, and that the secret key never leaks.
 
 With the server running in another window:
