@@ -9,6 +9,7 @@ So the caller always gets a correct, well-formed answer, and the AI can never br
 """
 
 import json
+import logging
 import os
 import string
 import threading
@@ -28,6 +29,7 @@ DEFAULT_TIMEOUT = 2.0         # seconds we wait for the AI (the whole request li
 COOLDOWN_SECONDS = 30         # after the AI fails, skip it for this long so requests stay fast
 
 _transport = None             # tests put a fake network here; normally None (real network)
+log = logging.getLogger("uvicorn.error")  # shows up in the server's logs (e.g. Railway "Deploy Logs")
 _state_lock = threading.Lock()
 _ai_blocked_until = 0.0
 
@@ -78,6 +80,9 @@ def call_model(review: str) -> str:
             {"role": "user", "content": f"<review>{review}</review>"},
         ],
     }
+    effort = os.environ.get("AI_REASONING_EFFORT")  # e.g. "none" makes Gemini skip slow "thinking"
+    if effort:
+        payload["reasoning_effort"] = effort
     headers = {"Authorization": f"Bearer {os.environ['AI_API_KEY']}"}
     with httpx.Client(timeout=timeout, transport=_transport) as client:
         response = client.post(f"{base_url}/chat/completions", json=payload, headers=headers)
@@ -193,13 +198,33 @@ def fallback_analyze(review: str) -> dict:
 # ---------------------------------------------------------------------------
 # The one function the rest of the app calls
 # ---------------------------------------------------------------------------
+def hide_key(text: str) -> str:
+    """Never let the secret key reach the logs."""
+    key = os.environ.get("AI_API_KEY")
+    return text.replace(key, "***") if key else text
+
+
+def describe_error(exc: Exception) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}: {hide_key(exc.response.text[:300])}"
+    return f"{type(exc).__name__}: {hide_key(str(exc))[:300]}"
+
+
 def analyze(review: str) -> dict:
     result = None
     if ai_available():
+        start = time.perf_counter()
         try:
-            result = clean_ai_answer(extract_json_object(call_model(review)))
-        except Exception:
+            raw = call_model(review)
+            result = clean_ai_answer(extract_json_object(raw))
+            ms = (time.perf_counter() - start) * 1000
+            if result is None:
+                log.warning("AI answer rejected (wrong format) after %.0f ms: %r", ms, hide_key(str(raw))[:200])
+            else:
+                log.info("AI answered in %.0f ms", ms)
+        except Exception as exc:
             _block_ai()  # network error, timeout, bad status... stop bothering the AI for a while
+            log.warning("AI call failed, using fallback for %ss: %s", COOLDOWN_SECONDS, describe_error(exc))
     if result is not None:
         return {**result, "source": "ai"}
     return {**fallback_analyze(review), "source": "fallback"}

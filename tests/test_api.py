@@ -358,6 +358,37 @@ def test_call_model_sends_the_right_request(ai_on, monkeypatch):
     assert "<review>The food was cold and late</review>" in seen["body"]["messages"][1]["content"]
 
 
+def test_reasoning_effort_sent_only_when_set(ai_on, monkeypatch):
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": GOOD}}]})
+
+    monkeypatch.setattr(analyzer, "_transport", make_transport(handler))
+    analyze("one")
+    monkeypatch.setenv("AI_REASONING_EFFORT", "none")
+    analyze("two")
+    assert "reasoning_effort" not in bodies[0]
+    assert bodies[1]["reasoning_effort"] == "none"
+
+
+def test_ai_failure_is_logged_without_the_key(ai_on, monkeypatch, caplog):
+    body = {"error": {"message": f"API key not valid: {SECRET}"}}
+    monkeypatch.setattr(analyzer, "_transport", make_transport(lambda req: httpx.Response(400, json=body)))
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        analyze("great food")
+    assert "HTTP 400" in caplog.text and "API key not valid" in caplog.text
+    assert SECRET not in caplog.text
+
+
+def test_rejected_ai_answer_is_logged(ai_on, monkeypatch, caplog):
+    fake_ai(monkeypatch, "I refuse")
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        analyze("great food")
+    assert "wrong format" in caplog.text
+
+
 @pytest.mark.parametrize("status", [401, 429, 500, 503])
 def test_ai_http_errors_fall_back(ai_on, monkeypatch, status):
     monkeypatch.setattr(analyzer, "_transport", make_transport(lambda req: httpx.Response(status, json={"error": "x"})))
