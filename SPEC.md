@@ -27,7 +27,7 @@ The automated grader will call your public base URL with public and hidden tests
 
 | Name | Allowed values |
 |---|---|
-| `sentiment` | `positive`, `negative`, `neutral` |
+| `sentiment` | `positive` (only praise), `negative` (only complaints), `mixed` (clear praise **and** a clear complaint, e.g. "the food was hot but the delivery was late"), `neutral` (no opinion, just facts) |
 | `topics` items | `food`, `delivery`, `price`, `service`, `quality` |
 | `source` | `ai` (the AI answered and its answer passed all checks) or `fallback` (the built-in rules answered) |
 
@@ -68,11 +68,11 @@ Body: `{"reviews": ["Great food!", "Too expensive"]}`
     { "index": 0, "sentiment": "positive", "confidence": 0.7, "topics": ["food"], "source": "ai" },
     { "index": 1, "sentiment": "negative", "confidence": 0.7, "topics": ["price"], "source": "fallback" }
   ],
-  "summary": { "total": 2, "positive": 1, "negative": 1, "neutral": 0, "average_confidence": 0.7 }
+  "summary": { "total": 2, "positive": 1, "negative": 1, "mixed": 0, "neutral": 0, "average_confidence": 0.7 }
 }
 ```
 - `results` keep the same order as `reviews`; `index` counts from 0.
-- `summary.total` equals the number of reviews; the three counts add up to `total`.
+- `summary.total` equals the number of reviews; the four counts add up to `total`.
 - `average_confidence`: mean of all `confidence` values, rounded to 2 decimals.
 
 ## Error codes

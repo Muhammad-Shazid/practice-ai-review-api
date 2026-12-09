@@ -28,13 +28,13 @@ Plate (response):
 
 | Field | Plain meaning |
 |---|---|
-| `sentiment` | How the customer felt: `positive`, `negative` or `neutral` |
+| `sentiment` | How the customer felt: `positive` (only praise), `negative` (only complaints), `mixed` (both, like "hot food but late delivery"), or `neutral` (no opinion, just facts) |
 | `confidence` | How sure we are, from 0 (not at all) to 1 (completely) |
 | `topics` | What the review talks about: food, delivery, price, service, quality |
 | `source` | Who gave the answer: `ai` (the AI) or `fallback` (our own backup rules) |
 
 There is also `/analyze/batch`: send up to 10 reviews together and get a list of answers plus a small summary
-(how many positive, negative, neutral, and the average confidence).
+(how many positive, negative, mixed, neutral, and the average confidence).
 
 And `/health`: it only says `{"status":"ok"}`. The grader uses it to check that your API is alive.
 
@@ -88,8 +88,11 @@ It has four small jobs:
 2. `extract_json_object` and `clean_ai_answer`: check that answer. It must have a known mood word, a number
    between 0 and 1, and a list of topics. Unknown topics are dropped, repeats are removed, the order is fixed.
    If the answer cannot be trusted, it is thrown away.
-3. `fallback_analyze`: the backup. It counts good words (great, delicious...) and bad words (cold, late, rude...).
-   It flips a word after "not" ("not good" is bad). It knows some Bangla words too.
+3. `fallback_analyze`: the backup. It counts good words (great, delicious, hot...) and bad words (cold, late, rude...)
+   **separately**. It flips a word after "not" ("not good" is bad). It knows some Bangla words too.
+   Only good words → positive. Only bad words → negative. Both → **mixed**. Neither → neutral.
+   (Why separately? If we just added +1 and −1, "good food, late delivery" would cancel to 0 and look like
+   "no opinion". Counting both sides keeps the truth: the customer liked one thing and disliked another.)
 4. `analyze`: runs steps 1 to 3 in order and picks the answer.
 
 **The cool-down:** if the AI crashes or times out, we stop asking it for 30 seconds. Otherwise every request would wait
@@ -111,7 +114,7 @@ every error leaves in the same shape. Unknown address → `404`. Wrong method (f
 
 ## 6. How we tested it (and why it matters)
 
-- **114 automatic tests** (`pytest`). They are like a long checklist that a robot ticks off in 4 seconds.
+- **129 automatic tests** (`pytest`). They are like a long checklist that a robot ticks off in 4 seconds.
   They cover every error, and also every way the AI can misbehave: wrong format, text instead of a number,
   `NaN`, timeouts, HTTP error codes, and a review trying to give the AI orders.
 - **`judge_check.py`**: a pretend grader that calls the real running server over the internet protocol (HTTP),

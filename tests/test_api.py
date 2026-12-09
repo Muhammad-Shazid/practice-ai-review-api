@@ -95,14 +95,54 @@ def test_analyze_response_has_exactly_the_spec_fields():
         ("খাবারটা খুব ভালো ছিল", "positive"),
         ("ডেলিভারি দেরিতে এসেছে, খাবার ঠান্ডা", "negative"),
         ("খাবার ভালো না", "negative"),                   # Bangla 'not' comes after the word
-        ("good but also bad", "neutral"),                # one good, one bad cancel out
         ("12345 !!! ???", "neutral"),
+        # praise AND complaint in one review -> mixed (not cancelled out to neutral)
+        ("good but also bad", "mixed"),
+        ("The food was good and hot but the delivery was late", "mixed"),
+        ("The pizza was amazing but the delivery was terribly late", "mixed"),
+        ("Great taste, but way too expensive", "mixed"),
+        ("Delicious biryani, delicious kebab, rude rider", "mixed"),   # 2 good vs 1 bad is still mixed
+        ("The food was not bad but the rider was rude", "mixed"),     # 'not bad' counts as praise
+        ("খাবার গরম ছিল কিন্তু ডেলিভারি দেরিতে এসেছে", "mixed"),
+        ("The food was not good and the delivery was late", "negative"),  # both complaints
     ],
 )
 def test_fallback_sentiment(review, sentiment):
     r = analyze(review)
     assert r.status_code == 200
     assert r.json()["sentiment"] == sentiment
+
+
+def test_mixed_confidence_rules():
+    assert analyze("good but late").json()["confidence"] == 0.65        # one of each
+    assert analyze("good tasty but late cold").json()["confidence"] == 0.75  # two of each: surer
+    assert analyze("good great tasty fresh hot amazing late cold rude slow bad stale").json()["confidence"] == 0.9  # capped
+
+
+def test_mixed_review_keeps_all_its_topics():
+    body = analyze("The food was good and hot but the delivery was late").json()
+    assert body["sentiment"] == "mixed"
+    assert body["topics"] == ["food", "delivery"]
+
+
+def test_ai_can_answer_mixed(ai_on, monkeypatch):
+    fake_ai(monkeypatch, json.dumps({"sentiment": "Mixed", "confidence": 0.85, "topics": ["food", "delivery"]}))
+    assert analyze("hot food, late rider").json() == {
+        "sentiment": "mixed", "confidence": 0.85, "topics": ["food", "delivery"], "source": "ai",
+    }
+
+
+def test_ai_prompt_explains_mixed(ai_on, monkeypatch):
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"choices": [{"message": {"content": GOOD}}]})
+
+    monkeypatch.setattr(analyzer, "_transport", make_transport(handler))
+    analyze("x")
+    system = seen["body"]["messages"][0]["content"]
+    assert '"mixed"' in system and "praises something AND clearly complains" in system
 
 
 @pytest.mark.parametrize(
@@ -447,20 +487,20 @@ def batch(reviews):
 
 
 def test_batch_happy_path_and_summary_math():
-    r = batch(["Great food!", "Too expensive and terrible", "I ordered a burger"])
+    r = batch(["Great food!", "Too expensive and terrible", "Hot food but late delivery", "I ordered a burger"])
     assert r.status_code == 200
     body = r.json()
     assert set(body) == {"results", "summary"}
-    assert [x["index"] for x in body["results"]] == [0, 1, 2]
-    assert [x["sentiment"] for x in body["results"]] == ["positive", "negative", "neutral"]
+    assert [x["index"] for x in body["results"]] == [0, 1, 2, 3]
+    assert [x["sentiment"] for x in body["results"]] == ["positive", "negative", "mixed", "neutral"]
     for item in body["results"]:
         assert set(item) == {"index", "sentiment", "confidence", "topics", "source"}
     s = body["summary"]
-    assert set(s) == {"total", "positive", "negative", "neutral", "average_confidence"}
-    assert s["total"] == 3
-    assert (s["positive"], s["negative"], s["neutral"]) == (1, 1, 1)
-    assert s["positive"] + s["negative"] + s["neutral"] == s["total"]
-    expected = round(sum(x["confidence"] for x in body["results"]) / 3, 2)
+    assert set(s) == {"total", "positive", "negative", "mixed", "neutral", "average_confidence"}
+    assert s["total"] == 4
+    assert (s["positive"], s["negative"], s["mixed"], s["neutral"]) == (1, 1, 1, 1)
+    assert s["positive"] + s["negative"] + s["mixed"] + s["neutral"] == s["total"]
+    expected = round(sum(x["confidence"] for x in body["results"]) / 4, 2)
     assert s["average_confidence"] == expected
 
 

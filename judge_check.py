@@ -12,7 +12,7 @@ import urllib.request
 
 BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000").rstrip("/")
 TIME_LIMIT_MS = 3000
-SENTIMENTS = {"positive", "negative", "neutral"}
+SENTIMENTS = {"positive", "negative", "mixed", "neutral"}
 TOPICS = ["food", "delivery", "price", "service", "quality"]
 results = []
 
@@ -72,12 +72,13 @@ record("public", "GET /health is 200 {status: ok}", s == 200 and p == {"status":
 expect_analysis("public", "positive review", "The food was delicious and the rider was friendly", "positive")
 expect_analysis("public", "negative review + topics", "The food was cold and the delivery was late", "negative", ["food", "delivery", "quality"])
 expect_analysis("public", "neutral review", "I ordered a burger on Tuesday", "neutral")
+expect_analysis("public", "mixed review (good food, late delivery)", "The food was good and hot but the delivery was late", "mixed")
 
 s, p, ms = call("POST", "/analyze/batch", {"reviews": ["Great food!", "Too expensive and terrible", "I ordered a burger"]})
 ok = (s == 200 and isinstance(p, dict) and [r.get("index") for r in p.get("results", [])] == [0, 1, 2]
       and all(is_result({k: v for k, v in r.items() if k != "index"}) for r in p["results"])
       and p["summary"]["total"] == 3
-      and p["summary"]["positive"] + p["summary"]["negative"] + p["summary"]["neutral"] == 3
+      and p["summary"]["positive"] + p["summary"]["negative"] + p["summary"]["mixed"] + p["summary"]["neutral"] == 3
       and p["summary"]["average_confidence"] == round(sum(r["confidence"] for r in p["results"]) / 3, 2))
 record("public", "batch with summary", ok, ms, "" if ok else f"got {s} {str(p)[:100]}")
 

@@ -1,7 +1,7 @@
 # Review Mood API (practice, with AI)
 
 Practice project for the Byte City (RUET CSE Fest 2K27) API preliminary. It implements the mock problem in
-[SPEC.md](SPEC.md): read a customer review, say whether it is positive, negative or neutral, and list what it is about.
+[SPEC.md](SPEC.md): read a customer review, say whether it is positive, negative, mixed (praise and a complaint) or neutral, and list what it is about.
 
 **New to coding? Read [GUIDE.md](GUIDE.md) first.** It explains everything in plain words.
 
@@ -62,7 +62,7 @@ sometimes slow or overloaded (HTTP 503), so some answers come from the fallback.
 .\.venv\Scripts\python -m pytest -q
 ```
 
-114 automatic checks: every endpoint, every error, every way the AI can fail (wrong format, timeout, error codes, nonsense),
+129 automatic checks: every endpoint, every error, every way the AI can fail (wrong format, timeout, error codes, nonsense),
 parallel requests, and that the secret key never leaks.
 
 With the server running in another window:
@@ -71,7 +71,7 @@ With the server running in another window:
 .\.venv\Scripts\python judge_check.py http://127.0.0.1:8000
 ```
 
-`judge_check.py` acts like the contest grader over real HTTP (30 public and hidden style cases, with timings).
+`judge_check.py` acts like the contest grader over real HTTP (31 public and hidden style cases, with timings).
 
 To practise with a pretend AI (no key needed), run `fake_ai_server.py` in one window, then start the API with
 `$env:AI_API_KEY="fake"; $env:AI_BASE_URL="http://127.0.0.1:9100/v1"`. Put the words `SLOWAI`, `BADAI` or `ERRORAI`
